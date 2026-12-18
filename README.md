@@ -1,6 +1,10 @@
-# Endless Horde · 0.0.20
+# Endless Horde · 0.0.21
 
 Przetrwaj pięć minut na Zapomnianym Trakcie w świecie Calionu. Po zwycięstwie możesz odejść albo z zachowaną bronią, życiem i ulepszeniami podjąć walkę z nieskończoną hordą.
+
+## Wydanie 0.0.21
+
+- Poprawiono poświatę pochodni na granicach kafelków terenu.
 
 ## Wydanie 0.0.20
 

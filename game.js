@@ -1,7 +1,7 @@
-/* Endless Horde · prototype 0.0.20 · Vanilla Canvas 2D */
+/* Endless Horde · prototype 0.0.21 · Vanilla Canvas 2D */
 (() => {
   'use strict';
-  const VERSION = '0.0.20';
+  const VERSION = '0.0.21';
   const RUN_DURATION = 300; // Five-minute playtest; balance is intentionally provisional.
   const BASE_PICKUP = 50, PICKUP_STEP = 35;
   const DASH_COOLDOWN = 4;
@@ -1193,7 +1193,12 @@
           }
         }
       }
+    }
+    // Finish all opaque terrain before drawing glows that cross tile edges.
+    for(let gy=top;gy<=int((camY+screenH)/tile)+1;gy++) for(let gx=left;gx<=int((camX+screenW)/tile)+1;gx++) {
       if(hash(gx,gy)>.37) {
+        const x=int(gx*tile-camX), y=int(gy*tile-camY);
+        const track=68*Math.sin(gy*.53);
         const r=hash(gx+36,gy-11); const sx=x+int(13+r*65), sy=y+int(9+hash(gx+4,gy+16)*66);
         if(Math.abs(sx+camX-track)>54)drawDecoration(sx,sy,gx,gy);
       }
@@ -1655,4 +1660,5 @@
     upgrades:{...state.upgrades},enemies:state.enemies.length,enemyTypes:state.enemies.map(e=>e.type),
     enemyStage:state.enemyStage,enemyShots:state.enemyProjectiles.length,eliteSpawns:state.eliteSpawns,nextEliteAt:state.nextEliteAt}),start:beginRoulette};
 })();
+
 
