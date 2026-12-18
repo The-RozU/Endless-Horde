@@ -321,3 +321,199 @@
 /* v0.0.18: readable weapon captions after stop, icon-only during the spin. */
 .wheel-weapon-icon-only{font-size:48px;font-weight:bold;fill:#f6edcf;paint-order:stroke;stroke:#142019;stroke-width:4px;stroke-linejoin:round}
 .overlay.roulette-mode .roulette-spinning-hint{min-height:20px}
+
+/* 0.0.20 · Zapomniany Trakt */
+#game-shell[data-mode="menu"] :is(.hud,.vignette,#arena),
+#game-shell[data-mode="help"] .hud,
+#game-shell[data-mode="roulette"] .hud,
+#game-shell:not([data-mode="playing"]) :is(.touch-controls,#dash-btn,#boss){visibility:hidden}
+.overlay.menu-mode,#game-shell:is([data-mode="help"],[data-mode="roulette"]) .overlay{
+  background:#061512 url('trakt.webp?v=0.0.20') right center / cover no-repeat;
+  backdrop-filter:none
+}
+#game-shell:is([data-mode="help"],[data-mode="roulette"]) .overlay{
+  background-image:linear-gradient(#04100ec9,#060f0dbf),url('trakt.webp?v=0.0.20')
+}
+.overlay.menu-mode{
+  justify-content:flex-start;padding:20px 0 32px 7vw;
+  background-image:linear-gradient(90deg,#020b09b8,transparent 65%),url('trakt.webp?v=0.0.20')
+}
+.menu-mode .overlay-panel{
+  width:min(42vw,600px);max-height:calc(100dvh - 54px);padding:12px;
+  background:none;border:0;outline:0;box-shadow:none;scrollbar-width:thin
+}
+.menu-mode .overlay-panel:before,.menu-mode .overlay-panel:after,
+.menu-mode .crest-mark,.roulette-mode .crest-mark,.levelup-mode .crest-mark{display:none}
+.menu-mode .ornament{
+  display:flex;align-items:center;justify-content:center;gap:14px;
+  font:700 clamp(10px,1vw,15px) Georgia,serif;letter-spacing:5px;color:#edce8f
+}
+.menu-mode .ornament:before,.menu-mode .ornament:after{
+  content:"";width:16%;height:1px;background:#a48952
+}
+.menu-mode h1{
+  color:#fff1c8;font-size:clamp(38px,min(7.7vw,12dvh),112px);letter-spacing:.03em;
+  line-height:.9;margin:clamp(12px,3dvh,32px) 0 0;text-shadow:0 3px #8d7442,0 6px 0 #251b0c,0 9px 16px #000
+}
+.menu-mode h1 span{display:block;font-size:1.13em;color:#eabb6c;letter-spacing:.05em}
+.menu-mode .panel-subtitle{
+  margin:clamp(16px,3dvh,34px) 0 12px;color:#9ed4b9;
+  font:700 clamp(10px,1vw,15px) system-ui,sans-serif;letter-spacing:.31em;text-transform:uppercase
+}
+.menu-mode .intro-text{
+  font-size:clamp(14px,1.3vw,19px);color:#e1e6d9;max-width:22em;text-wrap:balance;
+  text-shadow:0 2px 6px black;margin:0 auto clamp(16px,3dvh,32px);line-height:1.45
+}
+.menu-mode .primary-button,.menu-links,.records{width:min(100%,360px);margin-inline:auto}
+.primary-button{
+  background:linear-gradient(#ffe1a0,#c7954c);border-color:#e4bb70;color:#191911;
+  box-shadow:inset 0 0 0 2px #996833,inset 0 0 0 3px #ffe2a1,0 3px 0 #65401e,0 6px 13px #0007
+}
+.menu-mode .primary-button{min-height:54px;font-size:clamp(11px,1.2vw,15px);letter-spacing:.12em}
+.menu-links,.records{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.menu-links .secondary-button{
+  margin-top:14px;background:#0d211ee8;border:1px solid #718877;
+  letter-spacing:1.3px;font-size:11px;padding:12px 4px;box-shadow:none
+}
+.secondary-button:hover,.back-link:hover{border-color:#eac378;color:#f8deb4}
+.records{margin-top:clamp(17px,4dvh,38px);font:600 10px system-ui,sans-serif;text-transform:uppercase;
+  letter-spacing:.09em;color:#adc4b7;text-shadow:0 2px 3px black}
+.records span+span{border-left:1px solid #7188737a}
+.records b{display:block;font:700 20px Georgia,serif;color:#f6dfa6;margin-top:5px}
+.game-version{left:0;right:0;color:#c1cdbf;text-shadow:0 1px 5px #000}
+.guide{text-align:left;margin:12px auto 20px;font:14px/1.5 system-ui,sans-serif;max-width:460px}
+.guide b,.result-note{color:#f5ce85}
+.back-link{color:#bdcbbf;background:none;border:0;padding:10px 12px 4px;font:12px system-ui,sans-serif}
+.roulette-outcome small{display:block;font-size:12px;color:#c6d9ca;margin-top:4px}
+.overlay:not(.menu-mode) .overlay-panel,.stats-panel{
+  background:linear-gradient(135deg,#25372f,#101d19 50%,#16241f);
+  border:2px solid #a48b5d;outline:1px solid #807046;outline-offset:-6px
+}
+#panel-title{overflow-wrap:anywhere}
+.hud-panel{
+  background:linear-gradient(110deg,#14221ff5,#081310e6);border:1px solid #857348;
+  box-shadow:inset 0 0 0 2px #0f1916,0 3px 7px #0007
+}
+.hud-top{display:grid;grid-template-columns:1fr auto 1fr}
+.hud-actions{justify-self:end}
+.identity{justify-self:start}
+.mod-panel{max-width:min(330px,40vw)}
+#mods-text{line-height:1.5;margin:3px 0}
+#boss{
+  position:absolute;z-index:3;top:94px;left:50%;transform:translateX(-50%);
+  background:#1b1210d9;color:#ffe4a3;padding:6px 10px;width:min(300px,78vw);
+  border:1px solid #a78b59;font:700 11px system-ui,sans-serif;letter-spacing:1px;pointer-events:none
+}
+#boss-hp{float:right}
+#boss div{background:#46251e;margin-top:4px}
+#boss-fill{display:block;height:5px;background:#f7ae4c}
+#dash-btn{
+  position:absolute;z-index:4;bottom:max(21px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+  display:grid;place-items:center;gap:1px;width:78px;height:71px;background:#0e2822f2;
+  color:#a5f2ce;border:2px solid #81b69b;font:800 12px system-ui,sans-serif;
+  letter-spacing:1px;box-shadow:inset 0 0 0 3px #102018,0 3px 9px #080f0bc9;touch-action:manipulation
+}
+#dash-btn small{font-size:9px;color:#c4cdb9}
+#dash-btn:disabled{background:#14221edf;border-color:#53675d;color:#b4beb9;cursor:default}
+.toast{max-width:94vw;text-align:center;white-space:normal;top:20%;width:max-content}
+@media(min-aspect-ratio:2/1){
+  .overlay.menu-mode,#game-shell:is([data-mode="help"],[data-mode="roulette"]) .overlay{background-size:100% 100%,auto 100%;background-position:right center,78% center}
+  .overlay.menu-mode{
+    padding-left:calc(42vw - 40dvh);
+    background-color:#04100e;
+    background-image:linear-gradient(90deg,#04100e 0%,#04100e calc(78vw - 138dvh),transparent calc(78vw - 75dvh),transparent calc(78vw + 10dvh),#04100e calc(78vw + 39dvh)),url('trakt.webp?v=0.0.20')
+  }
+  .menu-mode .overlay-panel{width:55dvh}
+}
+@media(max-aspect-ratio:6/5) and (min-width:701px){
+  .overlay.menu-mode{padding-left:3vw;background-position:68% center}
+  .menu-mode .overlay-panel{width:49vw}
+}
+@media(max-width:700px) and (orientation:portrait){
+  .overlay.menu-mode{
+    align-items:flex-end;justify-content:center;padding:0 0 max(30px,env(safe-area-inset-bottom));
+    background-image:linear-gradient(transparent 17%,#04100e4d 29%,#05120fef 53%,#05120f 76%),url('trakt.webp?v=0.0.20');
+    background-size:100% 100%,auto 58%;background-position:center,85% top
+  }
+  .menu-mode .overlay-panel{width:96vw;padding:12px 8px;max-height:calc(100dvh - 44px)}
+  .menu-mode h1{font-size:clamp(38px,min(15vw,8dvh),78px);margin:10px 0 0}
+  .menu-mode .panel-subtitle{margin:17px 0 9px}
+  .menu-mode .intro-text{margin-bottom:14px;font-size:14px}
+  .records{margin-top:20px;font-size:9px}
+}
+@media(max-width:820px),(pointer:coarse){
+  #dash-btn{bottom:max(118px,calc(env(safe-area-inset-bottom) + 115px));width:60px;height:60px;border-radius:50%;gap:0;font-size:10px}
+  #dash-btn small{display:none}
+  .mod-panel{min-width:0;width:40vw}
+  .toast{font-size:11px;padding:7px;top:18%}
+  #boss{top:73px}
+}
+@media(max-width:600px){
+  .hud-top{display:flex;gap:4px;align-items:center}
+  .hud-actions{gap:3px}
+  .identity{padding:7px 5px}
+  .identity strong{letter-spacing:0;font-size:10px}
+  .timer-panel{min-width:60px;padding:4px 5px}
+  .status-panel{min-width:0;flex:1}
+  .mod-panel{max-width:43vw;width:43vw}
+  .hud-bottom{gap:6px}
+  .overlay.levelup-mode .overlay-panel{height:auto;max-height:calc(100dvh - 36px);overflow:auto}
+  .overlay.levelup-mode .card-grid{grid-template-columns:1fr;gap:9px;flex:none}
+  .overlay.levelup-mode .upgrade-card{
+    display:grid;grid-template-columns:34px 1fr auto;align-items:center;gap:3px 7px;padding:10px 8px;text-align:left;
+  }
+  .overlay.levelup-mode .upgrade-icon{grid-area:1/1/4/2;text-align:center;font-size:23px;margin:0}
+  .overlay.levelup-mode .upgrade-title{grid-area:1/2;font-size:13px}
+  .overlay.levelup-mode .upgrade-desc{grid-area:2/2/3/4;font-size:11px;margin:0;display:block}
+  .overlay.levelup-mode .upgrade-level{grid-area:1/3;font-size:8px;padding:0}
+  .overlay.levelup-mode :is(.upgrade-conflict,.upgrade-progression){grid-column:2/4;font-size:10px}
+  .overlay.levelup-mode .upgrade-choice{display:none}
+  .overlay.levelup-mode .level-header{display:none}
+  .overlay.levelup-mode #panel-content{flex:none}
+  .stats-upgrades{grid-template-columns:1fr}
+  .stats-upgrade-heading{font-size:11px}
+}
+@media(max-width:359px){
+  .touch-control{width:96px;height:110px}
+  .joystick{width:94px;height:94px}
+  .touch-help{width:94px}
+  .identity strong{max-width:80px}
+  .mod-panel .mini-kicker,.identity .mini-kicker{display:none}
+  .stat-row{gap:3px;letter-spacing:0}
+}
+@media(max-height:550px) and (orientation:landscape){
+  .menu-mode .ornament,.menu-mode .intro-text,.menu-mode .records,.roulette-mode .ornament,
+  .overlay.roulette-mode .panel-subtitle,.roulette-odds-note{display:none}
+  .menu-mode h1{margin-top:0;font-size:min(12dvh,7.5vw)}
+  .menu-mode .overlay-panel{width:min(47vw,390px)}
+  .menu-mode .primary-button{min-height:40px;padding:10px}
+  .overlay.menu-mode{padding-left:3vw}
+  .overlay.roulette-mode .overlay-panel{width:min(96vw,710px);padding:10px 12px}
+  .roulette-mode #panel-content{display:grid;grid-template-columns:40% 1fr;align-items:center;column-gap:12px;padding:0 10px 0 0}
+  .roulette-mode .roulette-wheel-stage{grid-row:1/7;width:min(100%,53dvh)}
+  .roulette-mode #panel-content>*:not(.roulette-wheel-stage){grid-column:2;width:100%;margin:3px 0}
+  .roulette-mode button{padding:8px;font-size:11px}
+  .roulette-outcome{font-size:12px}
+  .hud{padding:8px max(10px,env(safe-area-inset-right)) 8px max(10px,env(safe-area-inset-left))}
+  .hud-panel{padding:5px 7px}
+  .timer-panel strong{font-size:17px}
+  .identity strong{font-size:11px}
+  .mod-panel{font-size:9px;min-width:0;width:34vw}
+  #mods-text,.mod-panel small,.stat-row,.stat-row strong{font-size:9px}
+  .status-panel{min-width:0;width:34vw}
+  .xp-row,.bar{margin-top:3px}
+  .bar{height:6px}
+  .touch-controls{bottom:76px;height:86px}
+  .joystick{width:82px;height:82px}
+  .touch-control{width:86px;height:86px}
+  .touch-help{display:none}
+  .overlay.levelup-mode .overlay-panel{overflow-y:auto}
+  .overlay.levelup-mode .card-grid{min-height:180px}
+  .overlay.levelup-mode .upgrade-card{overflow:visible}
+  .overlay.levelup-mode .upgrade-desc{display:block}
+  #dash-btn{bottom:10px;width:54px;height:54px}
+  #dash-btn small{display:none}
+  #boss{top:58px;padding:3px 6px}
+  .toast{top:auto;bottom:22%;font-size:10px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}

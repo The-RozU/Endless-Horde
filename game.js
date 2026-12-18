@@ -1,8 +1,13 @@
-/* Calion Survivors · prototype 0.0.19 · Vanilla Canvas 2D */
+/* Endless Horde · prototype 0.0.20 · Vanilla Canvas 2D */
 (() => {
   'use strict';
-  const VERSION = '0.0.19';
+  const VERSION = '0.0.20';
   const RUN_DURATION = 300; // Five-minute playtest; balance is intentionally provisional.
+  const BASE_PICKUP = 50, PICKUP_STEP = 35;
+  const DASH_COOLDOWN = 4;
+  const DASH_TIME = .16;
+  const DASH_DISTANCE = 78;
+  const BOSS_INTERVAL = 90;
   const MAX_ENEMIES = 80; // Requested population cap for the denser arena.
   const MAX_PROJECTILES = 70;
   const MAX_HOSTILE_PROJECTILES = 26;
@@ -15,6 +20,7 @@
   const BOUNCE_CHANCE_STEP = .20; // Every card level grants +20 percentage points.
   const BOUNCE_MAX_HITS = 2; // Chance is checked separately for each possible ricochet.
   const MODIFIER_EXCLUDES = Object.freeze({
+    harvest:'frost',frost:'harvest',
     bounce:'split',split:'bounce',
     wideSlash:'bleed',bleed:'wideSlash',
     longChain:'doubleChain',doubleChain:'longChain'
@@ -43,7 +49,7 @@
   let activeJoystick = null;
   let screenW = 480, screenH = 270;
   let state = null, mode = 'menu', lastTimestamp = 0, toastLeft = 0, statsOpen = false;
-  let worldTile = null;
+  let worldTile = null, redraw=true;
 
   const UPGRADE_DEFS = [
     { id: 'damage', title: 'Mocniejsze uderzenia', icon: '⚔', max: 3, type: 'stat', desc: 'Obrażenia broni +2 na poziom.' },
@@ -51,6 +57,9 @@
     { id: 'reach', title: 'Sokoli wzrok', icon: '◎', max: 2, type: 'stat', desc: 'Zwiększa zasięg aktualnej broni.' },
     { id: 'feet', title: 'Lekki krok', icon: '✦', max: 2, type: 'stat', desc: 'Każdy poziom zwiększa prędkość ruchu o 10%.' },
     { id: 'health', title: 'Hart ducha', icon: '✚', max: 2, type: 'stat', desc: 'Zwiększa maksymalne życie o 20 i leczy 20 HP.' },
+    { id:'magnet', title:'Zew kryształów', icon:'✧', max:2, type:'stat', desc:'Zwiększa promień zbierania EXP o 35 jednostek.' },
+    { id:'harvest', title:'Runa żniw', icon:'✙', max:3, type:'modifier', desc:'Co 12 zabitych wrogów odzyskujesz 4 / 8 / 12 HP.' },
+    { id:'frost', title:'Runa szronu', icon:'❄', max:3, type:'modifier', desc:'Trafienia spowalniają chód o 20 / 30 / 40% na 1,5 s.' },
     { id: 'bounce', title: 'Odbijająca strzała', icon: '↗', max: 5, type: 'modifier', weapon:'bow', desc: 'Szansa na odbicie +20% na poziom.' },
     { id: 'split', title: 'Rozdzielenie', icon: '⋔', max: 2, type: 'modifier', weapon:'bow', desc: 'Dzieli strzałę na 2/3 słabsze pociski.' },
     { id: 'wideSlash', title: 'Szerokie cięcie', icon: '◡', max: 3, type:'modifier', weapon:'daggers', desc:'Poszerza zamach do 60° / 90° / 120°.' },
@@ -71,6 +80,7 @@
     id:'slime-elite', name:'Spaczony slime', hp:150, speed:28,
     radius:19, contact:17, xp:8
   };
+  const WARDEN = {id:'warden',name:'Strażnik Traktu',hp:255,speed:57,radius:19,contact:18,xp:25};
   const JUMP_DATA = {
     'slime-blue':{range:310,travel:224,windup:.42,duration:.26,cooldown:3.6,radius:0,damage:8},
     'slime-red':{range:160,travel:115,windup:.68,duration:.42,cooldown:4.7,radius:35,damage:11},
@@ -85,8 +95,9 @@
   function newState() {
     return {
       elapsed: 0, spawnClock: .95, enemyStage: 0, nextEliteAt: ELITE_SPAWN_INTERVAL, eliteSpawns: 0,
+      endless:false, nextBossAt:RUN_DURATION, boss:null, bosses:0, harvestKills:0,
       shots: 0, kills: 0, nextEnemyId: 1, weapon:'bow', chainAngle:0, slash:null,
-      player: { x: 0, y: 0, motionX: 0, motionY: 0, hp: 100, maxHp: 100, hitCooldown: 0, flashTimer: 0, shotCooldown: .45, face: 1 },
+      player: { x: 0, y: 0, motionX: 0, motionY: 0, hp: 100, maxHp: 100, hitCooldown: 0, flashTimer: 0, shotCooldown: 0, face: 1, dashLeft:0, dashCooldown:0, dashX:1, dashY:0 },
       level: 1, xp: 0, upgrades: Object.fromEntries(UPGRADE_DEFS.map(u => [u.id, 0])),
       enemies: [], projectiles: [], enemyProjectiles: [], drops: [], particles: [], offered: []
     };
@@ -95,6 +106,8 @@
 
   const BASE_DAMAGE=17, DAMAGE_PER_LEVEL=2, BASE_INTERVAL=.75, INTERVAL_FACTOR=.11;
   const BASE_RANGE=205, RANGE_STEP=40, BASE_SPEED=99, SPEED_FACTOR=.10;
+  const applies = (u,weapon) => !u.weapon || u.weapon===weapon;
+  const activeMods = () => UPGRADE_DEFS.filter(u=>u.type==='modifier' && applies(u,state.weapon) && state.upgrades[u.id]);
   function combatStats(){
     const u=state.upgrades,p=state.player,w=state.weapon;
     const damage=(w==='daggers'?8:w==='chain'?17:BASE_DAMAGE)+u.damage*DAMAGE_PER_LEVEL;
@@ -109,8 +122,8 @@
       range=CHAIN_BASE_LENGTH*(1+u.longChain*.2)+u.reach*11;
     }else{interval=BASE_INTERVAL*(1-u.speed*INTERVAL_FACTOR);range=BASE_RANGE+u.reach*RANGE_STEP;}
     const rate=w==='chain'?chainRate/TAU*chainCount:1/interval;
-    const usedMods=UPGRADE_DEFS.filter(def=>def.type==='modifier'&&def.weapon===w&&u[def.id]>0).length;
-    return {weapon:w,weaponName:WEAPONS.find(z=>z.id===w).name,damage,interval,rate,dps:damage*rate,range,
+    const usedMods=activeMods().length;
+    return {pickup:BASE_PICKUP+PICKUP_STEP*u.magnet,weapon:w,weaponName:WEAPONS.find(z=>z.id===w).name,damage,interval,rate,dps:damage*rate,range,
       arc,chainCount,chainRate,bleedDps:u.bleed*2,speed:BASE_SPEED*(1+u.feet*SPEED_FACTOR),
       hp:p.hp,maxHp:p.maxHp,bounce:u.bounce,bounceChance:Math.round(u.bounce*BOUNCE_CHANCE_STEP*100),
       split:u.split,splitCount:u.split?u.split+1:0,usedMods};
@@ -118,7 +131,7 @@
   const fmt=(x,n=1)=>x.toFixed(n).replace('.',',');
   function buildSummary(){
     const s=combatStats(),unit=s.weapon==='chain'?'traf./s':s.weapon==='daggers'?'cięć/s':'strz./s';
-    return `<div class="build-summary"><span>${s.weaponName.toUpperCase()} · BUILD</span>
+    return `<div class="build-summary"><span>${s.weaponName.toUpperCase()} · EKWIPUNEK</span>
       <strong>${s.damage} obr. · ${fmt(s.rate,2)} ${unit} · ${Math.ceil(s.hp)}/${s.maxHp} HP</strong>
       <button class="build-details" data-action="stats" type="button">Szczegóły (C)</button></div>`;
   }
@@ -141,7 +154,7 @@
   };
   const UPGRADE_STAT_ICONS = {
     damage:'damage', speed:'rate', reach:'range', feet:'movement',
-    health:'hp', bounce:'bounce', split:'split', wideSlash:'range', bleed:'damage', longChain:'range', doubleChain:'rate'
+    health:'hp', magnet:'range', harvest:'hp', frost:'xp', bounce:'bounce', split:'split', wideSlash:'range', bleed:'damage', longChain:'range', doubleChain:'rate'
   };
   function statIcon(name) {
     const shape = STAT_ICONS[name] || STAT_ICONS.level;
@@ -182,8 +195,9 @@
       rows.push(['rate','Obroty/s',fmt(s.chainRate/TAU,2)]);
       rows.push(['slots','Liczba łańcuchów',s.chainCount]);
     }
+    rows.push(['range','Zbieranie EXP',s.pickup+' jedn.'],['xp','Pokonani strażnicy',state.bosses]);
     rows.push(['slots','Sloty modyfikatorów',`${s.usedMods} / ${MOD_SLOTS}`]);
-    const list=UPGRADE_DEFS.filter(u=>!u.weapon||u.weapon===w);
+    const list=UPGRADE_DEFS.filter(u=>applies(u,w));
     const note=w==='bow'?'Odbijająca strzała i Rozdzielenie wzajemnie się wykluczają.':
       w==='daggers'?'Szerokie cięcie i Krwawiące ostrza wzajemnie się wykluczają. Krwawienie nie kumuluje się.':
       'Długi łańcuch i Podwójny łańcuch wzajemnie się wykluczają. Łańcuch trafia wroga raz na obrót.';
@@ -191,24 +205,39 @@
       <div class="stats-grid">${rows.map(([icon,title,value])=>`<div class="stats-item"><div class="stats-item-heading">${statIcon(icon)}<span>${title}</span></div><strong>${value}</strong></div>`).join('')}</div>
       <p class="stats-section">ULEPSZENIA</p>
       <div class="stats-upgrades">${list.map(u=>`<div class="${excludedModifier(u.id)?'is-locked':''}"><span class="stats-upgrade-heading">${statIcon(UPGRADE_STAT_ICONS[u.id])}<span>${u.title}${modifierNote(u.id)?`<small class="upgrade-rule">${modifierNote(u.id)}</small>`:''}</span></span><strong>${excludedModifier(u.id)?'BLOKADA':`${state.upgrades[u.id]}/${u.max}`}</strong></div>`).join('')}</div>
-      <p class="stats-exclusion-note">${note}</p>
+      <p class="stats-exclusion-note">${note} Drugi slot mieści jedną z dwóch run.</p>
       <p class="stats-note">Teoretyczny DPS na jednym celu, bez dodatkowych efektów.</p>`;
   }
   function closeStats(){
     if(!statsOpen)return;
+    overlay.inert=false; setControls(mode==='playing');
     statsOpen=false;statsOverlay.classList.remove('shown');
     statsOverlay.setAttribute('aria-hidden','true');keys.clear();
   }
   function showStats(){
     if(statsOpen)return;
-    renderStats();statsOpen=true;resetJoystick();
+    renderStats();statsOpen=true;resetJoystick();keys.clear();overlay.inert=true;setControls(false);
     statsOverlay.classList.add('shown');
     statsOverlay.setAttribute('aria-hidden','false');
+    statsOverlay.querySelector('.stats-panel').scrollTop=0; $('stats-close').focus();
   }
   function toggleStats(){if(statsOpen)closeStats();else showStats();}
 
+  function setControls(active){
+    document.querySelector('.hud').inert=!active;
+    $('touch-controls').inert=!active;
+    $('dash-btn').inert=!active;
+  }
   function visibleMode(next) {
-    mode=next;
+    mode=next;redraw=true;
+    shell.dataset.mode=next;
+    setControls(next==='playing');
+    if(next!=='playing'){
+      resetJoystick();keys.clear();
+      toastLeft=0;toastEl.classList.remove('active');
+    }
+    overlay.classList.toggle('menu-mode',next==='menu');
+    overlay.querySelector('.overlay-panel').scrollTop=0;
     overlay.classList.toggle('shown',next!=='playing');
     overlay.classList.toggle('levelup-mode',next==='levelup');
     overlay.classList.toggle('roulette-mode',next==='roulette');
@@ -216,18 +245,50 @@
   function button(label, action, secondary = false) {
     return `<button class="${secondary ? 'secondary-button' : 'primary-button'}" data-action="${action}">${label}</button>`;
   }
+  const RECORD_KEY='endless-horde.records.v1';
+  const records={time:0,kills:0};
+  try {
+    const saved=JSON.parse(localStorage.getItem(RECORD_KEY));
+    for(const key of Object.keys(records)){
+      if(Number.isSafeInteger(saved?.[key]) && saved[key]>=0)records[key]=saved[key];
+    }
+  } catch { /* Storage can be disabled or corrupted. */ }
+
+  function saveScore(){
+    const time=int(state.elapsed);
+    const improved=time>records.time || state.kills>records.kills;
+    records.time=Math.max(records.time,time);
+    records.kills=Math.max(records.kills,state.kills);
+    try { localStorage.setItem(RECORD_KEY,JSON.stringify(records)); }
+    catch { return 'Rekordy dostępne tylko do odświeżenia strony.'; }
+    return improved?'Nowy rekord!':'';
+  }
+
   function showMenu() {
     closeStats();
-    state = newState();
+    state=newState();roulette=null;
     visibleMode('menu');
-    panelTitle.textContent = 'SURVIVORS';
-    panelSubtitle.textContent = 'Zapomniany Trakt';
-    panelContent.innerHTML = `<p class="intro-text">Na Zapomniany Trakt wpełzły slime’y. Co 30 sekund dołączają kolejne potwory, a na końcu gobliny. Przetrwaj 5 minut. Ruletka przed wyprawą losuje łuk, sztylety lub łańcuch. Możesz raz ponownie losować.</p>
-      <div class="info-trio"><div class="info-box"><b>05:00</b><span>CZAS PRÓBY</span></div><div class="info-box"><b>1</b><span>BROŃ NA RUN</span></div><div class="info-box"><b>3</b><span>KARTY WYBORU</span></div></div>
+    panelTitle.innerHTML='ENDLESS <span>HORDE</span>';
+    panelSubtitle.textContent='Zapomniany Trakt';
+    panelContent.innerHTML=`<p class="intro-text">Przetrwaj pięć minut. Gdy zabrzmi dzwon, zdecyduj, czy stawisz czoła nieskończonej hordzie.</p>
       ${button('Rozpocznij wyprawę', 'start')}
-      ${button('Pełny ekran', 'fullscreen', true)}
-      <p class="hint">PC: WSAD / strzałki · P: pauza · C: statystyki · 1, 2, 3: wybór karty<br>Telefon: joystick po lewej lub prawej stronie</p>`;
+      <div class="menu-links">${button('Jak grać', 'help', true)}${button(isFullscreen()?'Wyjdź z pełnego ekranu':'Pełny ekran', 'fullscreen', true)}</div>
+      <div class="records"><span>Najdłuższa walka <b>${formatTime(records.time)}</b></span><span>Najwięcej pokonanych <b>${records.kills}</b></span></div>`;
     updateHud();
+  }
+
+  function showHelp(){
+    visibleMode('help');
+    panelTitle.textContent='JAK GRAĆ';
+    panelSubtitle.textContent='Łotrzyk z Calionu';
+    panelContent.innerHTML=`<div class="guide">
+      <p><b>Broń</b> Zatrzymaj koło i przyjmij broń lub raz ponów losowanie. Łotrzyk atakuje sam.</p>
+      <p><b>Ruch</b> Użyj WASD, strzałek lub jednego z dwóch joysticków. Omijaj linie szarż i kręgi na ziemi.</p>
+      <p><b>Unik</b> Spacja lub przycisk Unik. Przez chwilę możesz bezpiecznie przemknąć przez wrogów. Odnowienie trwa 4 s.</p>
+      <p><b>Rozwój</b> Zbieraj zielone kryształy. Kliknij kartę lub wciśnij 1, 2 albo 3. Możesz połączyć jedną specjalizację broni i jedną runę.</p>
+      <p><b>Elity</b> Pokonaj fioletowego slime’a, żeby odzyskać do 12 HP i przyciągnąć wszystkie kryształy.</p>
+      <p><b>P</b> Pauza &nbsp; <b>C</b> Statystyki &nbsp; <b>F</b> Pełny ekran</p>
+      </div>${button('Wróć do menu','menu')}`;
   }
 
   function beginRoulette(){
@@ -320,11 +381,6 @@
     return Math.abs(value-1/3)<.00001?'33,3%':
       (value*100).toFixed(value*100%1===0?0:1).replace('.',',')+'%';
   }
-
-  function roulettePercent(value){
-    return Math.abs(value-1/3)<.00001?'33,3%':
-      (value*100).toFixed(value*100%1===0?0:1).replace('.',',')+'%';
-  }
   function renderRoulette(){
     const r=roulette,isDone=r.phase==='done';
     const palette=['#385243','#6b4b34','#3c5263'];
@@ -359,6 +415,7 @@
       controls='<p class="roulette-spinning-hint">Koło zatrzymuje się…</p>';
     }else{
       outcome='Wylosowano: <strong>'+WEAPONS[r.target].name+'</strong>';
+      outcome+='<small>'+WEAPONS[r.target].desc+'</small>';
       controls=(r.rerollsLeft?button('Losuj ponownie (1 raz)','reroll',true):
         '<p class="roulette-spent">Ponowne losowanie wykorzystane</p>')+
         button('Ruszaj w drogę','confirm');
@@ -377,8 +434,7 @@
         'Poprzednia broń: 25%. Dwie pozostałe: po 37,5%.':
         'Każda broń ma równą szansę: 33,3%.')+'</p>'+
       controls+
-      '<p class="hint">Jedna broń na całą wyprawę. '+(r.rerollsLeft?
-        'Masz jedno ponowne losowanie.':'Wynik jest ostateczny.')+'</p>';
+      '<button class="back-link" data-action="menu">Wróć do menu</button>';
   }
   function startGame(){
     if(mode!=='roulette'||!roulette||roulette.spinning||!roulette.selection)return;
@@ -386,39 +442,69 @@
     closeStats();state=newState();state.weapon=weapon;roulette=null;
     keys.clear();touchMove.x=touchMove.y=0;resetJoystick();
     visibleMode('playing');updateHud();
-    toast('Broń: '+WEAPONS.find(w=>w.id===weapon).name+'. Przetrwaj pięć minut!');
+    // Put the first targets within reach early, even on wide displays.
+    for(let i=0;i<3;i++){
+      const e=spawnEnemy('slime-green');
+      const angle=i*TAU/3+.35;
+      e.x=Math.cos(angle)*(115+i*42); e.y=Math.sin(angle)*(115+i*42);
+    }
+    toast('Atakujesz automatycznie. Zbieraj kryształy EXP!');
   }
   function pauseGame() {
     if (mode === 'playing') {
       resetJoystick();
       visibleMode('paused');
       panelTitle.textContent = 'PAUZA'; panelSubtitle.textContent = 'Odpoczynek na trakcie';
-      panelContent.innerHTML = `<p class="pause-text">Walka zatrzymana. Możesz wrócić do wyprawy lub zacząć od początku.</p>${button('Wróć do walki', 'resume')}${button('Statystyki postaci', 'stats', true)}${button('Nowa wyprawa', 'restart', true)}`;
+      panelContent.innerHTML = `<p class="pause-text">Walka zatrzymana. Możesz wrócić do wyprawy lub zacząć od początku.</p>${button('Wróć do walki', 'resume')}${button('Statystyki postaci', 'stats', true)}${button('Nowa wyprawa', 'restart', true)}${button('Menu', 'menu', true)}`;
     } else if (mode === 'paused') visibleMode('playing');
   }
-  function endRun(won) {
+  function endRun(won, cause='') {
     visibleMode('result');
-    panelTitle.textContent = won ? 'PRZETRWANO!' : 'WYPRAWA ZAKOŃCZONA';
-    panelSubtitle.textContent = won ? 'Trakt oczyszczony' : 'Mrok zwyciężył tym razem';
-    panelContent.innerHTML = `<p class="end-text">${won ? 'Udało Ci się przetrwać pięciominutową próbę.' : 'Potwory otoczyły łotrzyka. Następnym razem spróbuj innego zestawu ulepszeń.'}</p>
-      <div class="info-trio"><div class="info-box"><b>${formatTime(state.elapsed)}</b><span>CZAS</span></div><div class="info-box"><b>${state.kills}</b><span>POKONANI</span></div><div class="info-box"><b>${state.level}</b><span>POZIOM</span></div></div>
-      ${button('Zagraj ponownie', 'restart')}${button('Statystyki postaci', 'stats', true)}${button('Menu', 'menu', true)}`;
+    const record=saveScore();
+    panelTitle.textContent=won?'PRZETRWANO!':'KONIEC WYPRAWY';
+    panelSubtitle.textContent=won?'Pięć minut za Tobą':state.endless?'Nieskończona horda':'Zapomniany Trakt';
+    const note=won?'Możesz zakończyć próbę zwycięstwem lub zachować ulepszenia i walczyć dalej. Strażnik Traktu już nadchodzi.':
+      'Ostatni cios zadał '+cause+'. Pokonani strażnicy: '+state.bosses+'.';
+    panelContent.innerHTML=`<p class="end-text">${note}</p>
+      <div class="info-trio"><div class="info-box"><b>${formatTime(int(state.elapsed))}</b><span>CZAS</span></div><div class="info-box"><b>${state.kills}</b><span>POKONANI</span></div><div class="info-box"><b>${state.level}</b><span>POZIOM</span></div></div>
+      <div class="result-note">${record}</div>
+      ${won?button('Walcz dalej ∞','continue'):button('Zagraj ponownie','restart')}
+      ${button('Statystyki postaci','stats',true)}${button(won?'Zakończ próbę':'Menu','menu',true)}`;
   }
+
+  function continueRun(){
+    if(mode!=='result'||state.elapsed<RUN_DURATION||state.endless||!state.player.hp)return;
+    state.endless=true;
+    state.nextEliteAt=RUN_DURATION+ELITE_SPAWN_INTERVAL;
+    state.player.hitCooldown=1.5;
+    state.player.dashCooldown=0;
+    visibleMode('playing');
+    spawnBoss();updateHud();
+  }
+
   function getEligible() {
     const levels = state.upgrades;
-    const occupied=UPGRADE_DEFS.filter(u=>u.type==='modifier'&&u.weapon===state.weapon&&levels[u.id]>0).length;
-    return UPGRADE_DEFS.filter(u=>(!u.weapon||u.weapon===state.weapon)&&levels[u.id]<u.max&&
+    const occupied=activeMods().length;
+    return UPGRADE_DEFS.filter(u=>applies(u,state.weapon)&&levels[u.id]<u.max&&
       !excludedModifier(u.id)&&(u.type!=='modifier'||levels[u.id]>0||occupied<MOD_SLOTS));
   }
   function showLevelUp() {
     const options = getEligible();
     for (let i = options.length - 1; i > 0; i--) { const j = int(Math.random() * (i + 1)); [options[i], options[j]] = [options[j], options[i]]; }
+    // Give each weapon a chance to define the build before the first elite.
+    if(state.level===2){
+      const index=options.findIndex(u=>u.weapon===state.weapon);
+      if(index>=3)[options[0],options[index]]=[options[index],options[0]];
+    }
     state.offered = options.slice(0, 3);
-    if (!state.offered.length) { toast('Wszystkie ulepszenia rozwinięte'); return; }
+    if (!state.offered.length) {
+      heal(20);
+      toast('Pełny rozwój · leczenie do 20 HP');updateHud();return;
+    }
     visibleMode('levelup');
     panelTitle.textContent = `POZIOM ${state.level}`;
     panelSubtitle.textContent = 'Wybierz jedno ulepszenie';
-    panelContent.innerHTML = `<div class="level-header"><span class="level-headline">TRZY DROGI · JEDEN WYBÓR</span></div>
+    panelContent.innerHTML = `<div class="level-header"><span class="level-headline">ROZWÓJ ŁOTRZYKA</span></div>
       <div class="card-grid">${state.offered.map((u, i) => `<button class="upgrade-card ${u.type === 'modifier' ? 'modifier' : ''}" data-card="${i}">
       <span class="upgrade-icon">${u.icon}</span><span class="upgrade-title">${u.title}</span>
       <span class="upgrade-desc">${u.desc}</span>
@@ -433,41 +519,75 @@
     if (mode !== 'levelup') return;
     const u = state.offered[index];
     if (!u || !getEligible().some(available=>available.id===u.id)) return;
-    state.upgrades[u.id]++;
+    state.upgrades[u.id]++; state.shownBuild=null;
     if (u.id === 'health') {
       state.player.maxHp += 20;
       state.player.hp = Math.min(state.player.maxHp, state.player.hp + 20);
     }
+    if(advanceLevel())return;
     visibleMode('playing');
     updateHud();
     toast(`${u.title} ${state.upgrades[u.id]}/${u.max}`);
-    // If multiple levels are gained from a large pickup, offer the next on the following frame.
+  }
+  function advanceLevel(){
+    const cost=neededXp(state.level);
+    if(state.xp<cost)return false;
+    state.xp-=cost;state.level++;
+    updateHud();showLevelUp();
+    if(!state.offered.length && mode==='levelup')visibleMode('playing');
+    return true;
   }
   function toast(message) {
     toastEl.textContent = message; toastEl.classList.add('active'); toastLeft = 2.1;
   }
   function formatTime(value) { const seconds = Math.max(0, Math.ceil(value)); return `${String(int(seconds / 60)).padStart(2,'0')}:${String(seconds % 60).padStart(2,'0')}`; }
+  function setText(id,value){
+    const node=$(id);
+    if(node.textContent!==value)node.textContent=value;
+  }
   function updateHud() {
-    if (!state) return;
-    $('timer').textContent = formatTime(RUN_DURATION - state.elapsed);
-    $('hp-text').textContent = `${Math.ceil(state.player.hp)} / ${state.player.maxHp}`;
-    $('hp-fill').style.width = `${clamp(state.player.hp / state.player.maxHp * 100,0,100)}%`;
-    $('level-text').textContent = `POZIOM ${state.level}`;
-    $('xp-text').textContent = `${state.xp} / ${neededXp(state.level)} EXP`;
-    $('xp-fill').style.width = `${clamp(state.xp / neededXp(state.level) * 100,0,100)}%`;
-    $('weapon-name').textContent=combatStats().weaponName.toUpperCase();
-    const icons={bounce:'↗',split:'⋔',wideSlash:'◡',bleed:'♠',longChain:'⛓',doubleChain:'⟲'};
-    const m=UPGRADE_DEFS.filter(u=>u.type==='modifier'&&u.weapon===state.weapon&&state.upgrades[u.id]>0)
-      .map(u=>`${icons[u.id]} ${u.title} ${state.upgrades[u.id]}/${u.max}`);
-    while (m.length < MOD_SLOTS) m.push('◇ PUSTE');
-    $('mods-text').textContent = m.join(' · ');
-    $('kills-text').textContent = `Pokonani: ${state.kills}`;
+    const s=state,p=s.player;
+    setText('clock-label',s.endless?'HORDA ∞':'PRZETRWAJ');
+    setText('timer',formatTime(s.endless?int(s.elapsed):RUN_DURATION-s.elapsed));
+    setText('dash-label',p.dashCooldown>0?fmt(Math.ceil(p.dashCooldown*10)/10)+' s':'UNIK');
+    const dash=$('dash-btn');
+    const charging=p.dashCooldown>0;
+    if(dash.disabled!==charging)dash.disabled=charging;
+    if($('boss').hidden!==!s.boss)$('boss').hidden=!s.boss;
+    if(s.boss){
+      const hp=Math.ceil(s.boss.hp);
+      if($('boss-hp').textContent!==String(hp)){
+        setText('boss-hp',String(hp));
+        $('boss-fill').style.width=100*hp/s.boss.maxHp+'%';
+      }
+    }
+    const hpText=Math.ceil(p.hp)+' / '+p.maxHp;
+    if($('hp-text').textContent!==hpText){
+      setText('hp-text',hpText);
+      $('hp-fill').style.width=100*p.hp/p.maxHp+'%';
+    }
+    const xpText=s.xp+' / '+neededXp(s.level)+' EXP';
+    if($('xp-text').textContent!==xpText){
+      setText('level-text','POZIOM '+s.level);
+      setText('xp-text',xpText);
+      $('xp-fill').style.width=Math.min(100,s.xp/neededXp(s.level)*100)+'%';
+    }
+    setText('kills-text','Pokonani: '+s.kills);
+    if(s.shownBuild!==s.level){
+      s.shownBuild=s.level;
+      setText('weapon-name',combatStats().weaponName.toUpperCase());
+      const mods=activeMods().map(u=>u.title+' '+s.upgrades[u.id]+'/'+u.max);
+      while(mods.length<MOD_SLOTS)mods.push('◇ Puste');
+      setText('mods-text',mods.join(' · '));
+    }
   }
 
   function resizeCanvas() {
     const r = canvas.getBoundingClientRect();
-    screenW = Math.max(160, int(r.width / (2 * CAMERA_ZOOM)));
-    screenH = Math.max(100, int(r.height / (2 * CAMERA_ZOOM)));
+    const scale=Math.max(2*CAMERA_ZOOM,r.height/680,r.width/2000);
+    screenW = Math.max(160, int(r.width / scale));
+    screenH = Math.max(100, int(r.height / scale));
+    redraw=true;
     canvas.width = screenW; canvas.height = screenH;
     ctx.imageSmoothingEnabled = false;
   }
@@ -495,7 +615,7 @@
     const weightSum = eligible.reduce((sum, def) => sum + def.weight, 0);
     let roll = Math.random() * weightSum, kind = eligible[eligible.length - 1];
     for (const def of eligible) { roll -= def.weight; if (roll < 0) { kind = def; break; } }
-    if (forcedType) kind = forcedType===ELITE_ENEMY.id
+    if (forcedType) kind = forcedType===WARDEN.id ? WARDEN : forcedType===ELITE_ENEMY.id
       ? ELITE_ENEMY : (ENEMY_ROSTER.find(def => def.id === forcedType) || kind);
     const moving=Math.hypot(p.motionX,p.motionY)>10;
     // Every third ordinary spawn approaches from in front of a moving player,
@@ -507,36 +627,38 @@
     const radius = clamp(Math.min(screenW,screenH)/2 + 52, 225, 355);
     const x = p.x + Math.cos(angle) * radius;
     const y = p.y + Math.sin(angle) * radius;
-    const factor = state.elapsed / RUN_DURATION;
-    const hp = Math.round(kind.hp * (1 + .28 * factor));
+    const factor = Math.min(1,state.elapsed/RUN_DURATION);
+    const extra = Math.max(0,state.elapsed-RUN_DURATION)/60;
+    const hp = Math.round(kind.hp * (1 + .28 * factor + extra*.12));
     state.enemies.push({
-      id:state.nextEnemyId++, type:kind.id, x, y, hp, maxHp:hp, xp:kind.xp,
+      id:state.nextEnemyId++, name:kind.name, type:kind.id, x, y, hp, maxHp:hp, xp:kind.xp,
       elite:kind.id===ELITE_ENEMY.id,
-      speed:kind.speed*1.08*(1 + .13*factor) + rand(-1.8,1.8),
+      speed:kind.speed*1.08*(1 + .13*factor + Math.min(.60,extra*.06)) + rand(-1.8,1.8),
       contact:kind.contact, hit:0, attackTimer:rand(1.1,2.4),
       skillCooldown:kind.id===ELITE_ENEMY.id?1.5:rand(1.8,3.0),
       jump:null, impact:null, recovery:0,
       aiTime:rand(0,TAU), wobble:rand(0,TAU), radius:kind.radius, spawnAge:0
     });
+    return state.enemies.at(-1);
   }
-  function nearestEnemy(x,y,range,excluded=new Set()) {
+  function nearestEnemy(x,y,range,excluded=null) {
     let best = null, min = range * range;
     for (const e of state.enemies) {
-      if (e.hp <= 0 || excluded.has(e.id)) continue;
+      if (e.hp <= 0 || excluded?.has(e.id)) continue;
       const d = (e.x - x)**2 + (e.y - y)**2;
       if (d < min) { min = d; best = e; }
     }
     return best;
   }
   function fireArrow() {
-    const p = state.player, levels = state.upgrades;
+    const p = state.player;
     const range = combatStats().range;
     const enemy = nearestEnemy(p.x,p.y,range);
     if (!enemy || state.projectiles.length >= MAX_PROJECTILES) return;
     const a = Math.atan2(enemy.y - p.y, enemy.x - p.x);
     p.face = Math.cos(a) >= 0 ? 1 : -1;
     state.shots++;
-    state.projectiles.push({ x:p.x + Math.cos(a)*11, y:p.y - 4 + Math.sin(a)*11, vx:Math.cos(a)*258, vy:Math.sin(a)*258,
+    state.projectiles.push({ x:p.x, y:p.y - 4, vx:Math.cos(a)*258, vy:Math.sin(a)*258,
       angle:a, life:1.5, damage:combatStats().damage, visited:new Set(), bounces:0, generation:0, splitUsed:false });
     addParticles(p.x + Math.cos(a)*13, p.y - 4 + Math.sin(a)*11, 1, '#d3b988');
   }
@@ -595,11 +717,32 @@
   function hurtEnemy(enemy,damage,visual=true) {
     if(enemy.hp<=0)return;
     enemy.hp-=damage;
+    if(visual && state.upgrades.frost)enemy.chill=1.5;
     if(visual){enemy.hit=.13;addParticles(enemy.x,enemy.y-6,2,'#9ca57b');}
     if(enemy.hp<=0) {
       state.kills++;
       addParticles(enemy.x,enemy.y,5,'#677a53');
-      if (state.drops.length < MAX_DROPS) state.drops.push({x:enemy.x,y:enemy.y,amount:enemy.xp+(state.kills%8===0?1:0),phase:rand(0,TAU)});
+      if(state.upgrades.harvest && ++state.harvestKills>=12){
+        state.harvestKills=0;
+        heal(4*state.upgrades.harvest);
+      }
+      if(enemy===state.boss){
+        state.boss=null;
+        state.bosses++;
+        state.nextBossAt=state.elapsed+BOSS_INTERVAL;
+        heal(25);
+        toast('Strażnik pokonany! +25 HP · +25 EXP');
+        state.xp+=enemy.xp;
+      }else{
+        // At the cap, consolidate the oldest crystal into the new one.
+        const old=state.drops.length>=MAX_DROPS?state.drops.shift().amount:0;
+        state.drops.push({x:enemy.x,y:enemy.y,amount:old+enemy.xp+(state.kills%8===0?1:0),phase:rand(0,TAU)});
+        if(enemy.elite){
+          heal(12);
+          for(const d of state.drops)d.pulled=true;
+          toast('Elita pokonana! Leczenie i przyciąganie EXP');
+        }
+      }
     }
   }
   function processArrowHit(arrow, enemy) {
@@ -631,14 +774,20 @@
     state.xp += drop.amount;
     addParticles(drop.x,drop.y - 5,3,'#7dd3b4');
   }
-  function hurtPlayer(damage) {
+  function heal(amount){
+    const p=state.player;
+    if(p.hp>=p.maxHp)return;
+    p.hp=Math.min(p.maxHp,p.hp+amount);
+    addParticles(p.x,p.y-5,8,'#94ecae');
+  }
+  function hurtPlayer(damage,cause) {
     const p = state.player;
-    if (p.hitCooldown > 0) return;
+    if (p.hitCooldown > 0 || p.dashLeft>0) return;
     p.hp = Math.max(0, p.hp - damage);
     p.hitCooldown = .85;
     p.flashTimer = PLAYER_HIT_FLASH;
     addParticles(p.x,p.y,6,'#bc6353');
-    if (p.hp <= 0) endRun(false);
+    if (p.hp <= 0) endRun(false,cause);
   }
 
   function beginEnemyJump(e, p, distance) {
@@ -693,7 +842,7 @@
       // Segment test catches hits even if a dash moves past the player in one frame.
       if(distanceToSegmentSq(p.x,p.y,oldX,oldY,e.x,e.y)<=contact*contact){
         j.dashHit=true;
-        hurtPlayer(j.damage);
+        hurtPlayer(j.damage,e.name);
       }
     }
     if(t>=1){
@@ -702,7 +851,7 @@
       if(j.radius>0){
         e.impact={x:e.x,y:e.y,radius:j.radius,time:.27,full:.27};
         const p=state.player;
-        if(Math.hypot(p.x-e.x,p.y-e.y)<=j.radius+5) hurtPlayer(j.damage);
+        if(Math.hypot(p.x-e.x,p.y-e.y)<=j.radius+5) hurtPlayer(j.damage,e.name);
         addParticles(e.x,e.y,9,e.elite?'#b69bba':'#c36d53');
       } else {
         e.recovery=.48; // Brief pause after sprint gives the player time to react.
@@ -712,22 +861,56 @@
     return true;
   }
 
-  function spawnElite() {
-    // Elite arrival is guaranteed even if the arena reaches the ordinary spawn cap.
-    if(state.enemies.length>=MAX_ENEMIES){
-      const index=state.enemies.findIndex(e=>!e.elite);
-      if(index>=0)state.enemies.splice(index,1);
+  function reserveEnemySlot(){
+    if(state.enemies.length<MAX_ENEMIES)return true;
+    let farthest=-1, distance=-1;
+    for(const [i,e] of state.enemies.entries()){
+      if(e.elite||e===state.boss)continue;
+      const d=dist2(e,state.player);
+      if(d>distance){farthest=i;distance=d;}
     }
-    if(state.enemies.length>=MAX_ENEMIES)return;
+    if(farthest===-1)return false;
+    state.enemies.splice(farthest,1);
+    return true;
+  }
+
+  function spawnElite() {
+    if(!reserveEnemySlot())return;
     spawnEnemy(ELITE_ENEMY.id);
     state.eliteSpawns++;
     toast('ELITA: Spaczony slime!');
   }
 
+  function spawnBoss(){
+    if(state.boss||!reserveEnemySlot())return;
+    const e=state.boss=spawnEnemy(WARDEN.id);
+    e.attackTimer=2;
+    e.cast=null;
+    toast('Strażnik Traktu · unikaj złotych kręgów!');
+  }
+
+  // The target stays fixed even if the boss moves or gets pushed by the horde.
+  function updateWarden(e,dt){
+    const p=state.player;
+    e.attackTimer-=dt;
+    if(e.cast){
+      e.cast.time-=dt;
+      if(e.cast.time<=0){
+        const {x,y,radius}=e.cast;
+        e.cast=null;
+        e.impact={x,y,radius,time:.32,full:.32};
+        addParticles(x,y,16,'#ffb74c');
+        if(Math.hypot(p.x-x,p.y-y)<=radius)hurtPlayer(20,e.name);
+      }
+    }else if(e.attackTimer<=0){
+      e.cast={x:p.x,y:p.y,radius:54,time:1.15};
+      e.attackTimer=e.hp<e.maxHp/2?2.8:4;
+    }
+  }
 
   function enemyBodyRadius(e) {
     // Space taken by the visible sprite, wider than its damage hitbox.
-    if(e.elite)return 22;
+    if(e.elite||e.type===WARDEN.id)return 22;
     if(e.type==='slime-red')return 18;
     if(e.type==='goblin-archer')return 14; // Bow extends beyond the torso.
     if(e.type==='goblin')return 12;
@@ -765,14 +948,16 @@
   }
 
   function resolveEnemyCrowding() {
-    const enemies=state.enemies;
-    // Broad-phase distance checks keep separation manageable at the 80-enemy cap.
+    // Keep spawn order stable for all other logic. Only near neighbours can overlap.
+    const enemies=state.enemies.slice();
     for(let pass=0;pass<12;pass++) {
+      enemies.sort((a,b)=>a.x-b.x);
       let found=false;
       for(let i=0;i<enemies.length;i++) {
         const a=enemies[i];if(a.hp<=0)continue;
         for(let j=i+1;j<enemies.length;j++) {
           const b=enemies[j];if(b.hp<=0)continue;
+          if(b.x-a.x>44)break;
           const gap=enemyBodyRadius(a)+enemyBodyRadius(b);
           let dx=b.x-a.x,dy=b.y-a.y;
           if(Math.abs(dx)>=gap||Math.abs(dy)>=gap)continue;
@@ -787,8 +972,8 @@
             const length=Math.sqrt(sq);nx=dx/length;ny=dy/length;
           }
           const overlap=gap-Math.sqrt(sq)+.02;
-          const massA=a.jump?18:(a.elite?4:1);
-          const massB=b.jump?18:(b.elite?4:1);
+          const massA=a.jump?18:(a.elite||a===state.boss?4:1);
+          const massB=b.jump?18:(b.elite||b===state.boss?4:1);
           const shareA=massB/(massA+massB);
           nudgeEnemy(a,-nx*overlap*shareA,-ny*overlap*shareA);
           nudgeEnemy(b,nx*overlap*(1-shareA),ny*overlap*(1-shareA));
@@ -825,6 +1010,11 @@
       e.impact.time-=dt;
       if(e.impact.time<=0)e.impact=null;
     }
+    if(e.chill>0)e.chill=Math.max(0,e.chill-dt);
+    if(e===state.boss){
+      updateWarden(e,dt);
+      if(p.hp<=0)return;
+    }
     if(advanceEnemyJump(e,dt))return;
     if(e.recovery>0){
       e.recovery=Math.max(0,e.recovery-dt);
@@ -856,6 +1046,8 @@
         addParticles(e.x,e.y-6,3,'#bd8c55');
       }
     }
+    if(e.chill>0)speed*=1-(.10+.10*state.upgrades.frost);
+    if(e===state.boss && d>350)speed=Math.max(speed,160);
     // Soft steering prevents archers from walking back into the same spot.
     const avoid=crowdAvoidance(e);
     const dirX=ux*forward-uy*sideways+avoid.x*.95;
@@ -865,30 +1057,54 @@
       e.x+=dirX/mag*speed*dt;
       e.y+=dirY/mag*speed*dt;
     }
-    if(e.spawnAge>.40&&Math.hypot(e.x-p.x,e.y-p.y)<e.radius+8)hurtPlayer(e.contact);
+    if(e.spawnAge>.40&&Math.hypot(e.x-p.x,e.y-p.y)<e.radius+8)hurtPlayer(e.contact,e.name);
+  }
+
+  function movementInput(){
+    const dx=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'))+touchMove.x;
+    const dy=Number(keys.has('s')||keys.has('arrowdown'))-Number(keys.has('w')||keys.has('arrowup'))+touchMove.y;
+    const length=Math.max(1,Math.hypot(dx,dy));
+    return {x:dx/length,y:dy/length};
+  }
+
+  function dash(){
+    if(mode!=='playing'||statsOpen||state.player.dashCooldown>0)return;
+    const p=state.player,{x,y}=movementInput();
+    const length=Math.hypot(x,y);
+    p.dashX=length>.05?x/length:p.face;
+    p.dashY=length>.05?y/length:0;
+    p.dashLeft=DASH_TIME;
+    p.dashCooldown=DASH_COOLDOWN;
+    p.hitCooldown=Math.max(p.hitCooldown,.32);
+    updateHud();
   }
 
   function update(dt) {
-    const s = state, p = s.player, levels = s.upgrades;
+    const s = state, p = s.player;
     s.elapsed += dt;
-    if (s.elapsed >= RUN_DURATION) { s.elapsed = RUN_DURATION; endRun(true); updateHud(); return; }
-    let dx = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft')) + touchMove.x;
-    let dy = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup')) + touchMove.y;
-    const length = Math.hypot(dx,dy);
-    if(length>0){
-      dx/=Math.max(1,length);dy/=Math.max(1,length);
-      const moveSpeed=combatStats().speed;
-      p.motionX=dx*moveSpeed;p.motionY=dy*moveSpeed;
+    if (!s.endless && s.elapsed >= RUN_DURATION) { s.elapsed = RUN_DURATION; endRun(true); updateHud(); return; }
+    const {x:dx,y:dy}=movementInput();
+    const speed=BASE_SPEED*(1+s.upgrades.feet*SPEED_FACTOR);
+    p.motionX=dx*speed;p.motionY=dy*speed;
+    p.dashCooldown=Math.max(0,p.dashCooldown-dt);
+    if(p.dashLeft>0){
+      const step=Math.min(dt,p.dashLeft);
+      addParticles(p.x,p.y,2,'#83cdb3');
+      p.x+=p.dashX*DASH_DISTANCE*step/DASH_TIME;
+      p.y+=p.dashY*DASH_DISTANCE*step/DASH_TIME;
+      p.dashLeft-=step;
+    }else{
       p.x+=p.motionX*dt;p.y+=p.motionY*dt;
       if(Math.abs(dx)>.15)p.face=dx>0?1:-1;
-    } else {p.motionX=0;p.motionY=0;}
+    }
     p.hitCooldown = Math.max(0,p.hitCooldown - dt);
     p.flashTimer = Math.max(0,p.flashTimer - dt);
     p.shotCooldown -= dt;
     if(state.weapon==='chain')advanceChains(dt);
     else if(p.shotCooldown<=0){
-      if(state.weapon==='daggers')attackDaggers();else fireArrow();
-      p.shotCooldown+=combatStats().interval;
+      const before=s.shots;
+      if(s.weapon==='daggers')attackDaggers();else fireArrow();
+      p.shotCooldown=s.shots===before?0:p.shotCooldown+combatStats().interval;
     }
     if(state.slash){state.slash.time-=dt;if(state.slash.time<=0)state.slash=null;}
     // Unlock order: 0 s green, 30 s blue, 60 s red, 90 s goblin, 120 s archer.
@@ -899,12 +1115,13 @@
       if (s.enemies.length < MAX_ENEMIES) spawnEnemy(newcomer.id);
       toast('Nowy przeciwnik: ' + newcomer.name);
     }
-    while(s.elapsed>=s.nextEliteAt && s.nextEliteAt<RUN_DURATION){
+    if(s.endless && !s.boss && s.elapsed>=s.nextBossAt)spawnBoss();
+    while(s.elapsed>=s.nextEliteAt && (s.endless||s.nextEliteAt<RUN_DURATION)){
       spawnElite();
       s.nextEliteAt+=ELITE_SPAWN_INTERVAL;
     }
     s.spawnClock-=dt;
-    const interval=1.47-(s.elapsed/RUN_DURATION)*.74;
+    const interval=Math.max(.36,1.47-(s.elapsed/RUN_DURATION)*.74);
     while(s.spawnClock<=0){
       if(s.enemies.length<MAX_ENEMIES)spawnEnemy();
       s.spawnClock+=interval;
@@ -917,11 +1134,11 @@
     resolveEnemyCrowding();
     updateBleeds(dt);
     for (let i = s.projectiles.length-1; i >= 0; i--) {
-      const a = s.projectiles[i]; a.x += a.vx*dt; a.y += a.vy*dt; a.life -= dt;
+      const a = s.projectiles[i],oldX=a.x,oldY=a.y; a.x += a.vx*dt; a.y += a.vy*dt; a.life -= dt;
       let keep = a.life > 0;
       if (keep) for (const e of s.enemies) {
         if (e.hp <= 0 || a.visited.has(e.id)) continue;
-        if ((e.x-a.x)**2+(e.y-a.y)**2 < (e.radius+3)**2) { keep = processArrowHit(a,e); break; }
+        if (distanceToSegmentSq(e.x,e.y,oldX,oldY,a.x,a.y) < (e.radius+3)**2) { keep = processArrowHit(a,e); break; }
       }
       if (!keep) s.projectiles.splice(i,1);
     }
@@ -929,25 +1146,27 @@
       const a=s.enemyProjectiles[i];
       a.x += a.vx*dt; a.y += a.vy*dt; a.life -= dt;
       if (Math.hypot(a.x-p.x,a.y-p.y) < 11) {
-        hurtPlayer(a.damage);
+        hurtPlayer(a.damage,'Goblin łucznik');
         a.life = 0; // Consume the shot even while the hero is invulnerable.
       }
       if (a.life <= 0) s.enemyProjectiles.splice(i,1);
       if (p.hp <= 0) { updateHud(); return; }
     }
-    s.enemies = s.enemies.filter(e=>e.hp > 0 && dist2(e,p) < Math.max(screenW,screenH)**2*5);
+    s.enemies = s.enemies.filter(e=>e.hp > 0 && (e===s.boss||dist2(e,p)<950**2));
+    const pickup=BASE_PICKUP+PICKUP_STEP*s.upgrades.magnet;
     for (let i=s.drops.length-1;i>=0;i--) {
       const d=s.drops[i]; d.phase += dt*4;
       const distance = Math.hypot(p.x-d.x,p.y-d.y);
-      if (distance < 50 && distance > 0) { const speed = 110 + (50-distance)*2; d.x += (p.x-d.x)/distance*speed*dt; d.y += (p.y-d.y)/distance*speed*dt; }
-      if (distance < 10) { collectXp(d); s.drops.splice(i,1); }
+      if(distance<10){collectXp(d);s.drops.splice(i,1);continue;}
+      if(distance<pickup||d.pulled){
+        const speed=d.pulled?Math.max(300,distance*2):140+(pickup-distance)*2;
+        const t=Math.min(1,speed*dt/distance);
+        d.x+=(p.x-d.x)*t;d.y+=(p.y-d.y)*t;
+      }
     }
     for (const pfx of s.particles) { pfx.x += pfx.vx*dt; pfx.y += pfx.vy*dt; pfx.life -= dt; }
     s.particles = s.particles.filter(pfx => pfx.life > 0);
-    if (s.xp >= neededXp(s.level)) {
-      s.xp -= neededXp(s.level); s.level++;
-      updateHud(); showLevelUp(); return;
-    }
+    if(advanceLevel())return;
     updateHud();
   }
 
@@ -959,15 +1178,39 @@
     for(let gy=top;gy<=int((camY+screenH)/tile)+1;gy++) for(let gx=left;gx<=int((camX+screenW)/tile)+1;gx++) {
       const x=int(gx*tile-camX), y=int(gy*tile-camY);
       ctx.drawImage(worldTile,x,y);
-      if (hash(gx,gy)>.37) {
+      // A broken, winding stone track anchors the player in the forest.
+      const track=68*Math.sin(gy*.53);
+      if(Math.abs(gx*tile+48-track)<118){
+        for(let row=0;row<12;row++){
+          const center=68*Math.sin((gy+row/12)*.53);
+          for(let col=0;col<6;col++){
+            const offset=col*16+(row%2)*8;
+            const h=hash(gx*6+col,gy*12+row);
+            if(Math.abs(gx*tile+offset-center)>35+h*14||h<.1)continue;
+            rect('#1a221f',x+offset,y+row*8,15,8);
+            rect(h>.65?'#44433a':'#383c34',x+offset,y+row*8,15,6);
+            rect('#505043',x+offset+1,y+row*8,5+int(h*7),1);
+          }
+        }
+      }
+      if(hash(gx,gy)>.37) {
         const r=hash(gx+36,gy-11); const sx=x+int(13+r*65), sy=y+int(9+hash(gx+4,gy+16)*66);
-        drawDecoration(sx,sy,gx,gy);
+        if(Math.abs(sx+camX-track)>54)drawDecoration(sx,sy,gx,gy);
       }
     }
   }
   function drawDecoration(x,y,gx,gy) {
     const a=hash(gx+19,gy+49);
-    if(a<.33){
+    if(a<.085){
+      const flame=int(Math.sin(state.elapsed*11+gx)*2);
+      const glow=ctx.createRadialGradient(x,y-11,1,x,y-11,40+flame);
+      glow.addColorStop(0,'#ffb94254');glow.addColorStop(1,'#ff993300');
+      ctx.fillStyle=glow;ctx.fillRect(x-44,y-55,88,88);
+      rect('#121b17',x-8,y+7,17,4);rect('#604535',x-2,y-8,5,16);
+      rect('#252622',x-6,y-9,13,5);rect('#ae8855',x-5,y-7,11,1);
+      rect('#dc692d',x-4,y-15,9,6);rect('#ffae38',x-2,y-19+flame,5,10-flame);
+      rect('#fff0a0',x-1,y-14,3,5);
+    }else if(a<.33){
       rect('#171e1a',x-8,y+3,16,4);rect('#4b4d46',x-7,y-2,11,7);rect('#62645b',x-4,y-4,6,3);rect('#394b3a',x+2,y-2,5,3);
     } else if(a<.62){
       rect('#253626',x-9,y-5,19,11);rect('#47583b',x-6,y-7,4,6);rect('#546746',x-1,y-9,4,9);rect('#3b5136',x+5,y-6,3,7);
@@ -979,6 +1222,9 @@
   }
   function drawDrop(d,cx,cy) {
     const x=int(d.x-cx), y=int(d.y-cy + Math.sin(d.phase)*2);
+    if(d.amount>2){
+      rect('#c9a653',x-6,y-2,13,1);rect('#ffdc88',x,y-9,1,14);
+    }
     rect('#132a25',x-5,y+1,10,6);rect('#77cab0',x-2,y-5,5,8);rect('#b3e8cc',x-1,y-6,2,5);rect('#378878',x-3,y-1,3,5);
   }
   function drawEnemy(e,cx,cy) {
@@ -986,7 +1232,33 @@
     ctx.save();
     if (e.spawnAge < .35) ctx.globalAlpha = Math.max(.22,e.spawnAge/.35);
     const slime = e.type.startsWith('slime-');
-    if (slime) {
+    if(e.type===WARDEN.id){
+      // Great helm, mantle, glowing visor and two-handed axe.
+      const top=y-23+w;
+      rect('#141915',x-20,y+14,42,6);
+      rect('#401f25',x-17,top+9,34,29);
+      rect('#932f28',x-14,top+10,28,21);
+      for(const sign of [-1,1]){
+        const side=x+sign*10;
+        rect('#181917',side-5,y+5,10,12);
+        rect('#747465',side-5,y+5,9,7);
+        rect('#242825',side-8,top+8,17,12);
+        rect('#b78646',side-8,top+7,17,6);
+        rect('#efc679',side-6,top+7,11,2);
+        rect('#cf9750',side-2,top-5,4,10);
+      }
+      rect('#303c3c',x-10,top+10,20,19);
+      rect('#67736b',x-8,top+13,16,10);
+      rect('#d7a552',x-2,top+13,4,15);
+      rect('#171a19',x-10,top-2,20,15);
+      rect('#626858',x-8,top-3,16,8);
+      rect('#fdc451',x-6,top+6,12,2);
+      rect('#ca9658',x-1,top-4,2,14);
+      rect('#986538',x+18,top+1,3,36);
+      rect('#a4aaa2',x+15,top+2,13,10);
+      rect('#e3d6af',x+25,top,4,14);
+      if(e.hit>0)rect('#fff4ca99',x-15,top,30,27);
+    }else if (slime) {
       const red = e.type==='slime-red', blue = e.type==='slime-blue', elite = e.elite;
       const size = elite ? 20 : red ? 16 : 10;
       const base = elite ? '#756281' : red ? '#9d493c' : blue ? '#427da2' : '#5e9750';
@@ -1032,12 +1304,15 @@
       if(e.hit>0){ctx.globalAlpha=.55;rect('#f2d7aa',x-10,y-16,20,27);}
     }
     ctx.restore();
+    if(e.chill>0){
+      rect('#a5eaff',x-7,y+10,5,2);rect('#76c5f8',x+2,y+10,6,2);
+    }
     if(e.bleed&&e.bleed.time>0){
       rect('#a53c3c',x-3,y-20,3,4);rect('#e06a58',x+3,y-24,3,4);
     }
     // Every enemy, including green and blue slimes, reveals HP after taking damage.
     // Keep it small and legible over moving sprites without flooding the arena with full bars.
-    if (e.hp > 0 && (e.hp < e.maxHp || e.elite)) {
+    if (e!==state.boss && e.hp > 0 && (e.hp < e.maxHp || e.elite)) {
       const red = e.type === 'slime-red';
       const slime = e.type.startsWith('slime-');
       const width = e.elite?38:red?30:slime?22:21;
@@ -1050,11 +1325,19 @@
     }
   }
   function drawHero(p,cx,cy,animated) {
-    const x=int(p.x-cx),y=int(p.y-cy), bounce=animated?int(Math.sin(state.elapsed*12)*1.2):0;
+    const x=int(p.x-cx),y=int(p.y-cy);
+    const step=animated&&(p.motionX||p.motionY)?Math.round(Math.sin(state.elapsed*16)*2):0;
+    const bounce=-Math.abs(step);
     ctx.fillStyle='#101811b8';ctx.beginPath();ctx.ellipse(x,y+11,12,4,0,0,TAU);ctx.fill();
     if(p.hitCooldown>0 && p.flashTimer<=0 && int(p.hitCooldown*10)%2===0) ctx.globalAlpha=.48;
+    if(p.dashLeft>0){
+      for(let i=1;i<=5;i++){
+        rect('#6ee6be77',x-i*6*p.dashX-6,y-i*6*p.dashY-6,11,11);
+      }
+    }
+    rect('#f1ce7b',x-4,y-25,9,2);rect('#f1ce7b',x-2,y-23,5,2);rect('#fcdf95',x,y-21,1,1);
     // Boots, cloak, leather body, hood and face, readable even at 2x CSS size.
-    rect('#121710',x-7,y+6,6,7);rect('#171b14',x+2,y+6,6,7);
+    rect('#121710',x-7,y+6+step,6,7);rect('#171b14',x+2,y+6-step,6,7);
     rect('#253e33',x-9,y-6+bounce,19,17);rect('#345244',x-10,y+1+bounce,6,10);rect('#172c25',x+5,y+2+bounce,6,11);
     rect('#70533b',x-6,y-3+bounce,13,10);rect('#9a7950',x-5,y-2+bounce,8,2);
     rect('#1b3229',x-9,y-16+bounce,19,13);rect('#2f5341',x-7,y-17+bounce,15,10);rect('#132720',x-6,y-10+bounce,13,7);
@@ -1141,6 +1424,15 @@
   function drawDangerMarkers(cx,cy) {
     for(const e of state.enemies){
       if(e.hp<=0)continue;
+      if(e.cast){
+        const {x,y,radius,time}=e.cast;
+        ctx.save();ctx.translate(x-cx,y-cy);
+        ctx.strokeStyle='#ffcb60';ctx.fillStyle='#fe812039';ctx.lineWidth=2;
+        ctx.beginPath();ctx.arc(0,0,radius,0,TAU);ctx.fill();ctx.stroke();
+        ctx.beginPath();ctx.arc(0,0,radius*(1-time/1.15),0,TAU);ctx.stroke();
+        for(let k=0;k<8;k++){ctx.rotate(TAU/8);rect('#ffe79a',-2,radius-6,4,9);}
+        ctx.restore();
+      }
       const j=e.jump,impact=e.impact;
       if(j && (j.phase==='warning'||j.phase==='airborne')){
         const progress=j.phase==='warning'?1-clamp(j.time/j.windup,0,1):1;
@@ -1196,9 +1488,10 @@
     drawGround(cx,cy);
     drawDangerMarkers(cx,cy);
     for(const d of state.drops) drawDrop(d,cx,cy);
-    const entities = state.enemies.map(e=>({y:e.y,draw:()=>drawEnemy(e,cx,cy)}));
-    entities.push({y:state.player.y,draw:()=>drawHero(state.player,cx,cy,mode==='playing')});
-    entities.sort((a,b)=>a.y-b.y);for(const e of entities)e.draw();
+    const visible=state.enemies.filter(e=>e.hp>0 && e.x>cx-40 && e.x<cx+screenW+40 && e.y>cy-40 && e.y<cy+screenH+50);
+    visible.sort((a,b)=>a.y-b.y);
+    for(const e of visible)drawEnemy(e,cx,cy);
+    drawHero(state.player,cx,cy,mode==='playing');
     if(state.weapon==='chain')drawChains(cx,cy);
     if(state.weapon==='daggers')drawSlash(cx,cy);
     for(const a of state.projectiles)drawArrow(a,cx,cy);
@@ -1208,11 +1501,21 @@
     ctx.fillStyle='#0b100d30';ctx.fillRect(0,0,screenW,2);ctx.fillRect(0,screenH-2,screenW,2);
   }
   function tick(ts) {
-    const dt=Math.min((ts-lastTimestamp)/1000||0,.04);lastTimestamp=ts;
-    if(mode==='playing' && !statsOpen)update(dt);
-    if(mode==='roulette' && !statsOpen)updateRoulette(dt);
+    const dt=lastTimestamp?clamp((ts-lastTimestamp)/1000,0,.12):0;
+    lastTimestamp=ts;
+    if(mode==='playing' && !statsOpen){
+      // Substeps keep slow frames from skipping hits or running the clock at half speed.
+      let remaining=dt;
+      while(remaining>1e-8 && mode==='playing'){
+        const step=Math.min(remaining,1/45);
+        update(step);remaining-=step;
+      }
+      redraw=true;
+    }
+    if(mode==='roulette')updateRoulette(dt);
     if(toastLeft>0){toastLeft-=dt;if(toastLeft<=0)toastEl.classList.remove('active');}
-    draw();requestAnimationFrame(tick);
+    if(redraw){draw();redraw=false;}
+    requestAnimationFrame(tick);
   }
   function resetJoystick(){
     activeJoystick = null;
@@ -1239,7 +1542,7 @@
         knob.style.transform = `translate(calc(-50% + ${touchMove.x*radius}px),calc(-50% + ${touchMove.y*radius}px))`;
       };
       stick.addEventListener('pointerdown',e=>{
-        if (mode!=='playing' || activeJoystick) return;
+        if (mode!=='playing' || statsOpen || activeJoystick) return;
         activeJoystick={side,pointerId:e.pointerId};
         chooseSide(side);
         stick.setPointerCapture(e.pointerId);
@@ -1266,6 +1569,8 @@
 
   function syncFullscreen() {
     const active = isFullscreen();
+    const label=overlay.querySelector('[data-action="fullscreen"]');
+    if(label)label.textContent=active?'Wyjdź z pełnego ekranu':'Pełny ekran';
     const btn = $('fullscreen-btn');
     btn.classList.toggle('is-fullscreen',active);
     btn.setAttribute('aria-pressed',String(active));
@@ -1295,23 +1600,35 @@
   function setupInput(){
     document.addEventListener('keydown',e=>{
       const key=e.key.toLowerCase();
-      if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key))e.preventDefault();
-      if(key==='c'&&mode!=='roulette'&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();toggleStats();return;}
+      if(e.altKey||e.ctrlKey||e.metaKey)return;
+      if(e.repeat && ['p','escape','c','f',' ','1','2','3'].includes(key)){e.preventDefault();return;}
+      if(key==='c' && !['menu','help','roulette'].includes(mode)){e.preventDefault();toggleStats();return;}
       if(key==='escape'&&statsOpen){e.preventDefault();closeStats();return;}
       if(statsOpen)return;
-      if(key==='f'&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();toggleFullscreen();return;}
-      if(key==='escape'&&isFullscreen()) return; // Browser handles Esc to exit full screen.
+      if(key==='f'){e.preventDefault();toggleFullscreen();return;}
+      if(key==='escape'&&isFullscreen())return;
+      if(key==='escape' && ['help','roulette'].includes(mode)){showMenu();return;}
       if(key==='p'||key==='escape'){pauseGame();return;}
       if(mode==='levelup'&&['1','2','3'].includes(key)){selectCard(Number(key)-1);return;}
-      if(mode==='roulette')return;
+      if(mode!=='playing')return;
+      if(key===' '){e.preventDefault();dash();return;}
+      if(['arrowup','arrowdown','arrowleft','arrowright'].includes(key))e.preventDefault();
       keys.add(key);
     });
     document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
-    window.addEventListener('blur',()=>{keys.clear();touchMove.x=touchMove.y=0;resetJoystick();if(mode==='playing'&&!statsOpen)pauseGame();});
+    const suspend=()=>{
+      keys.clear();resetJoystick();lastTimestamp=0;
+      if(mode==='playing'&&!statsOpen)pauseGame();
+    };
+    window.addEventListener('blur',suspend);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();});
+    $('dash-btn').addEventListener('click',dash);
     overlay.addEventListener('click',e=>{
       const card=e.target.closest('[data-card]');if(card){selectCard(Number(card.dataset.card));return;}
       const action=e.target.closest('[data-action]')?.dataset.action;
       if(action==='start'||action==='restart')beginRoulette();
+      else if(action==='help')showHelp();
+      else if(action==='continue')continueRun();
       else if(action==='reroll')spinRoulette(true);
       else if(action==='stop')stopRoulette();
       else if(action==='confirm')startGame();
@@ -1330,9 +1647,10 @@
     setupJoystick();
   }
   setupInput();resizeCanvas();showMenu();requestAnimationFrame(tick);
-  // Stable read-only debug bridge to inspect the prototype in browser tests.
-  window.CalionPrototype={version:VERSION,getSnapshot:()=>({mode,statsOpen,weapon:state.weapon,
+  // Backward-compatible debug bridge to inspect the prototype in browser tests.
+  window.EndlessHorde=window.CalionPrototype={version:VERSION,getSnapshot:()=>({mode,statsOpen,weapon:state.weapon,
     roulette:roulette?{spinning:roulette.spinning,phase:roulette.phase,selection:roulette.selection,rerollsLeft:roulette.rerollsLeft,weights:roulette.weights.slice()}:null,
+    endless:state.endless,bossHp:state.boss?.hp??0,bosses:state.bosses,dashCooldown:state.player.dashCooldown,
     stats:combatStats(),elapsed:state.elapsed,level:state.level,xp:state.xp,kills:state.kills,hp:state.player.hp,
     upgrades:{...state.upgrades},enemies:state.enemies.length,enemyTypes:state.enemies.map(e=>e.type),
     enemyStage:state.enemyStage,enemyShots:state.enemyProjectiles.length,eliteSpawns:state.eliteSpawns,nextEliteAt:state.nextEliteAt}),start:beginRoulette};

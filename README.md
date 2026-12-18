@@ -1,6 +1,16 @@
-# Endless Horde · prototyp 0.0.19
+# Endless Horde · 0.0.20
 
-Pierwsza niezależna próba gry typu Survivors w świecie Calionu. Wersja **0.0.19** to w pełni działający prototyp przeglądarkowy, bez zależności, budowania projektu ani zewnętrznych zasobów.
+Przetrwaj pięć minut na Zapomnianym Trakcie w świecie Calionu. Po zwycięstwie możesz odejść albo z zachowaną bronią, życiem i ulepszeniami podjąć walkę z nieskończoną hordą.
+
+## Wydanie 0.0.20
+
+- **Unik** przenosi łotrzyka o 78 jednostek w kierunku ruchu. W miejscu działa zgodnie ze zwrotem postaci. Trwa 0,16 s, daje 0,32 s ochrony i odnawia się co 4 s.
+- **Strażnik Traktu** wchodzi na arenę po wybraniu „Walcz dalej”. Złoty krąg wyznacza miejsce uderzenia z wyprzedzeniem 1,15 s. Poniżej połowy HP Strażnik atakuje częściej. Za zwycięstwo dostajesz 25 EXP i do 25 HP. Kolejny Strażnik pojawi się po 90 s.
+- **Elity** po śmierci leczą do 12 HP i przyciągają wszystkie leżące kryształy. Zew kryształów zwiększa zwykły promień zbierania z 50 do 85 lub 120 jednostek. Przy limicie 100 kryształów wartość najstarszego przechodzi do nowego.
+- **Dwa sloty** mieszczą specjalizację broni i jedną runę. Na pierwszym awansie zawsze zobaczysz przynajmniej jedną specjalizację. Runa żniw leczy o 4, 8 lub 12 HP co 12 zabitych po jej zdobyciu. Runa szronu spowalnia chód o 20, 30 lub 40% na 1,5 s po bezpośrednim trafieniu. Nie zmienia trajektorii szarży ani skoków.
+- **Walka** zaczyna się od trzech pobliskich przeciwników. Łuk i sztylety czekają z odnowieniem ataku na pojawienie się celu. Trafienia strzał są sprawdzane na całej przebytej w danym kroku drodze. Po zmaksymalizowaniu kart awans leczy do 20 HP.
+- **Oprawa** obejmuje nowe menu, brukowany trakt, pochodnie, znacznik postaci, animację chodu i pionowe karty na małych ekranach. Pauza i menu ograniczają niepotrzebne rysowanie sceny.
+- **Rekordy** czasu i liczby pokonanych są niezależne. Gra aktualizuje je po pięciu minutach i przy porażce. Przechowuje je lokalnie pod kluczem `endless-horde.records.v1`. Zablokowany zapis nie przerywa gry. Odświeżenie strony kończy bieżącą wyprawę.
 
 ## Wydanie 0.0.19
 
@@ -11,34 +21,35 @@ Pierwsza niezależna próba gry typu Survivors w świecie Calionu. Wersja **0.0.
 
 ## Uruchomienie
 
-Otwórz `index.html` w przeglądarce. Wystarczy Chrome, Firefox, Edge lub Safari. Aby sprawdzić na telefonie, uruchom stronę przez dowolny serwer statyczny, np. `python -m http.server 8000` w tym katalogu, a potem otwórz adres komputera w tej samej sieci (`http://ADRES_IP:8000`).
+Pobierz cały projekt z gałęzi `dev-mode`, rozpakuj i otwórz `index.html` w przeglądarce. Wystarczy Chrome, Firefox, Edge lub Safari. Aby sprawdzić na telefonie, uruchom stronę przez dowolny serwer statyczny, np. `python -m http.server 8000` w tym katalogu, a potem otwórz adres komputera w tej samej sieci (`http://ADRES_IP:8000`).
 
 ## Sterowanie
 
-- PC: `WSAD` lub strzałki; łuk automatycznie strzela do najbliższego wroga.
+- PC: `WSAD` lub strzałki; postać atakuje automatycznie.
+- `Spacja` lub przycisk **Unik** na ekranie pozwala przemknąć przez wrogów.
 - `P` / `Esc`: pauza i wznowienie (Esc w pełnym ekranie wychodzi z trybu pełnoekranowego).
 - `F`: przełączenie pełnego ekranu; także przycisk obok pauzy i przycisk w menu startowym.
 - `C`: panel statystyk na HUD oraz pod kartami (wstrzymuje walkę), zamykanie C, Esc lub ✕.
-- Podczas awansu: kliknij jedną z trzech kart lub naciśnij `1`, `2`, `3`.
+- Podczas awansu: kliknij jedną z dostępnych kart lub naciśnij `1`, `2`, `3`.
 - Przed każdą wyprawą ruletka obraca się bez ograniczenia czasu. Kliknij **ZATRZYMAJ KOŁO**, poczekaj na wyhamowanie, następnie zatwierdź broń lub raz losuj ponownie.
 - Telefon: dwa joysticki dotykowe. Domyślnie prawy jest widoczny w pełni, a lewy w 10%; dotknięcie dowolnego joysticka zamienia ich widoczność i aktywuje sterowanie.
 
 ## Zakres prototypu
 
-- Jedna klasa (Łotrzyk), trzy bronie (Łuk, Sztylety, Łańcuch) losowane ruletką przed wyprawą, jedna arena (Zapomniany Trakt), pięć podstawowych typów wrogów (3 slime’y i 2 gobliny) oraz elitarny Spaczony slime.
-- Ruch w czterech kierunkach, kamera śledząca postać, automatyczne celowanie, kolizje, punkty życia.
-- Zdobywanie EXP i **powolniejsze** poziomowanie o rosnącym koszcie, zatrzymanie gry na wybór jednej z **3 losowych kart**.
+- Jedna klasa (Łotrzyk), trzy bronie (Łuk, Sztylety, Łańcuch) losowane ruletką przed wyprawą, jedna arena (Zapomniany Trakt), pięć podstawowych typów wrogów (3 slime’y i 2 gobliny) oraz elitarny Spaczony slime i Strażnik Traktu.
+- Ruch także po skosie, kamera śledząca postać, automatyczne celowanie, kolizje, punkty życia.
+- Zdobywanie EXP i **powolniejsze** poziomowanie o rosnącym koszcie, zatrzymanie gry na wybór jednej z maksymalnie **3 kart**.
 - Limity poziomów kart, **2 sloty modyfikatorów**; pary specjalizacji każdej broni **wzajemnie się wykluczają**. Podział strzał ma tylko jedno pokolenie, a odbicia są limitowane.
-- Pięciominutowa próba przetrwania; ekran wygranej lub porażki oraz statystyki.
-- Proceduralne proste grafiki pixel art w odcieniach ciemnego drewna, stali, kamienia i mchu. Docelowe sprite'y WebP i animacje zastąpią te tymczasowe rysunki.
+- Pięciominutowa próba, opcjonalna walka bez limitu czasu, ekran wyniku i statystyki.
+- Proceduralne proste grafiki pixel art w odcieniach ciemnego drewna, stali, kamienia i mchu. Tło menu jest plikiem WebP.
 
-## Zmiany w 0.0.19
+## Zmiany w 0.0.18
 
 - **Ruletka sterowana przez gracza:** koło obraca się ciągle, dopóki nie zostanie naciśnięty przycisk „ZATRZYMAJ KOŁO”. Dopiero wtedy rozpoczyna płynne wyhamowywanie. Przy ruszaniu z miejsca nie ma ukrytego, wcześniej narzuconego wyniku: broń jest ustalana z segmentu faktycznie znajdującego się pod wskaźnikiem po zatrzymaniu.
 - Początkowy kąt obrotu jest losowy, a podczas ruchu prędkość wynosi około 590–650°/s. Zwalnianie trwa 2,7 s, a prędkość maleje płynnie do zera.
 - **Podczas kręcenia i zwalniania na kole widać tylko symbole broni**, bez obracających się wraz z nim napisów. Dopiero po pełnym zatrzymaniu nazwy i procenty pojawiają się wewnątrz segmentów i pozostają czytelne poziomo, niezależnie od kąta koła.
 - Pierwsza ruletka nadal ma trzy równe szanse 33,3%; po jedynym ponownym losowaniu wcześniejsza broń ma 25%, dwie pozostałe po 37,5%. Wszystkie bronie nadal są widoczne. Legenda pod kołem przez cały czas pokazuje szanse.
-- Nowa runda nie może ruszyć, dopóki gracz nie zatrzyma koła, nie zobaczy wyniku i nie zaakceptuje broni. Wyświetlana wersja i parametry odświeżania zasobów podniesione do 0.0.19.
+- Nowa runda nie może ruszyć, dopóki gracz nie zatrzyma koła, nie zobaczy wyniku i nie zaakceptuje broni. Wyświetlana wersja i parametry odświeżania zasobów podniesione do 0.0.18.
 
 ## Zmiany w 0.0.17
 
@@ -171,22 +182,14 @@ Otwórz `index.html` w przeglądarce. Wystarczy Chrome, Firefox, Edge lub Safari
 - Przełączanie aktywnego joysticka przez dotknięcie, sterowanie wyłącznie jednym joystickiem naraz.
 - Kamera oddalona do 82% poprzedniego przybliżenia, widać większy obszar areny.
 
-## Świadomie poza wersją 0.0.15
+## Parametry i pliki
 
-Brak pozostałych klas, konta, monet, sklepu, zapisywania postępu, rzadkości kart, kooperacji i gotowych animowanych assetów. To osobny prototyp, nie zmienia istniejącej strony świata Calionu.
+- `index.html` zawiera HUD, ekran gry i okna dialogowe.
+- `style.css` odpowiada za układ i wygląd, a `trakt.webp` jest lokalnym tłem menu.
+- `game.js` zawiera symulację i renderer Canvas 2D. Próba trwa 300 sekund. Kolejne gatunki dołączają co 30 sekund, elity co 60 sekund. Wymagany EXP to `8 + (poziom - 1) * 9`. Limit na arenie wynosi 80 przeciwników.
+- Po 5 minutach HP wrogów nadal rośnie, prędkość ma ograniczony wzrost, a odstęp między pojawieniami nie spada poniżej 0,36 s.
+- Gra działa lokalnie bez bibliotek, serwera kont i połączenia z internetem.
 
-## Główne parametry balansu (na próbę)
+## Testy
 
-- RUN: `RUN_DURATION=300` sekund w `game.js`.
-- Wprowadzanie typów wrogów: `ENEMY_UNLOCK_INTERVAL=30` sekund i `ENEMY_ROSTER`.
-- Poziomy: `neededXp(level) = 8 + (level - 1) * 9`.
-- 2 sloty modyfikatorów w HUD (na razie dostępny jest jeden z dwóch wzajemnie wykluczających się efektów). Odbicie ma 5 poziomów (20–100% szansy), Rozdzielenie 2 poziomy.
-- Liczba przeciwników i pocisków jest ograniczona dla wydajności i czytelności.
-
-## Pliki
-
-- `index.html` – struktura strony i HUD.
-- `style.css` – styl średniowieczny, UI i responsywność.
-- `game.js` – logika i renderer Canvas 2D, bez bibliotek.
-
-Żadnych plików graficznych nie trzeba na tym etapie pobierać. Wszystko działa lokalnie także bez połączenia z internetem.
+Uruchom `node --test tests/game.test.cjs` z katalogu projektu. Wystarczy Node.js 20 lub nowszy. Testy wykonują kod gry w izolowanym środowisku z uproszczonym DOM. Sprawdzają reguły i obsługę wejścia. Układ interfejsu i sterowanie wielodotykowe wymagają dodatkowego sprawdzenia w przeglądarce.
