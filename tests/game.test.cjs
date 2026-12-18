@@ -35,6 +35,7 @@ function boot(storage={getItem(){},setItem(){}}){
   const exposed=`window.test={
     get s(){return state}, get mode(){return mode}, get r(){return roulette},
     start(weapon){state=newState();state.weapon=weapon;visibleMode('playing');updateHud()},
+    ground(x,y,renderer){worldTile={};Object.assign(ctx,renderer);drawGround(x,y)},
     update, dash, hurtPlayer, hurtEnemy, spawnEnemy, getEligible, selectCard, showLevelUp,
     continueRun, showMenu, spawnBoss, updateWarden, updateRoulette, tick, draw,
     combatStats, updateHud, processArrowHit
@@ -165,4 +166,20 @@ test('elite rewards draw distant crystals in and never over-heal',()=>{
   assert.equal(g.s.level,2);
   assert.equal(g.s.xp,4);
   assert.equal(g.s.drops.length,0);
+});
+
+test('terrain never paints over torch halos across tile boundaries',()=>{
+  const g=boot();
+  g.start('bow');
+  let lights=0;
+  const renderer={
+    fillRect(){},
+    drawImage(){assert.equal(lights,0,'opaque terrain after torch light')},
+    createRadialGradient(){lights++;return {addColorStop(){}}}
+  };
+  for(const x of [-960.5,0,960.5]){
+    lights=0;
+    g.ground(x,-192,renderer);
+    assert.ok(lights>0);
+  }
 });

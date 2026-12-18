@@ -1193,7 +1193,12 @@
           }
         }
       }
+    }
+    // Finish all opaque terrain before drawing glows that cross tile edges.
+    for(let gy=top;gy<=int((camY+screenH)/tile)+1;gy++) for(let gx=left;gx<=int((camX+screenW)/tile)+1;gx++) {
       if(hash(gx,gy)>.37) {
+        const x=int(gx*tile-camX), y=int(gy*tile-camY);
+        const track=68*Math.sin(gy*.53);
         const r=hash(gx+36,gy-11); const sx=x+int(13+r*65), sy=y+int(9+hash(gx+4,gy+16)*66);
         if(Math.abs(sx+camX-track)>54)drawDecoration(sx,sy,gx,gy);
       }
